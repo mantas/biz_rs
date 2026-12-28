@@ -98,6 +98,15 @@ module Biz
       on_date(week.start_date + week_time.wday, week_time.day_time)
     end
 
+    # The native zone cannot be dumped; it is looked up again on first use.
+    def marshal_dump
+      time_zone
+    end
+
+    def marshal_load(time_zone)
+      @time_zone = time_zone
+    end
+
     private
 
     attr_reader :time_zone

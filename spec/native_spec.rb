@@ -102,6 +102,94 @@ RSpec.describe Biz::Native do
     }.to raise_error ArgumentError, 'unsupported unit'
   end
 
+  it 'accepts symbol timestamps' do
+    configured = Biz::Schedule.new do |config|
+      config.hours  = {mon: {'09:00': '17:00'}}
+      config.breaks = {Date.new(2006, 1, 2) => {'12:00': :'13:00'}}
+    end
+
+    expect(
+      configured.within(Time.utc(2006, 1, 2), Time.utc(2006, 1, 3)).in_hours
+    ).to eq 7
+  end
+
+  it 'accepts a DateTime as a time' do
+    expect(schedule.in_hours?(DateTime.new(2006, 1, 2, 15))).to eq true
+  end
+
+  # Date#to_time is midnight in the process time zone, not an instant.
+  it 'rejects a date where a time is expected' do
+    expect {
+      schedule.in_hours?(Date.new(2006, 1, 2))
+    }.to raise_error TypeError, 'no implicit conversion of Date into Time'
+  end
+
+  context 'when a calculation leaves the supported range' do
+    it 'raises a range error for a time outside it' do
+      expect {
+        schedule.in_hours?(Time.utc(20_000))
+      }.to raise_error RangeError, /time out of range.*-9999 to 9999/
+    end
+
+    it 'raises a range error for a date outside it' do
+      expect {
+        schedule.dates.active?(Date.new(40_000, 1, 1))
+      }.to raise_error RangeError, /date out of range.*-9999 to 9999/
+    end
+
+    it 'raises a range error for a result after it' do
+      expect {
+        schedule.time(10**12, :hours).after(Time.utc(2006, 1, 2))
+      }.to raise_error RangeError, /result out of range/
+    end
+
+    it 'raises a range error for a result before it' do
+      expect {
+        schedule.time(10**12, :hours).before(Time.utc(2006, 1, 2))
+      }.to raise_error RangeError, /result out of range/
+    end
+  end
+
+  describe 'marshalling' do
+    let(:time) { Time.utc(2006, 1, 2, 15) }
+
+    it 'round-trips a schedule that has not calculated yet' do
+      copy = Marshal.load(Marshal.dump(schedule))
+
+      expect(copy.time(4, :hours).after(time)).to eq Time.utc(2006, 1, 2, 20)
+    end
+
+    it 'round-trips a schedule that has calculated' do
+      schedule.time(4, :hours).after(time)
+      schedule.breaks
+      schedule.holidays.map(&:to_time_segment)
+
+      copy = Marshal.load(Marshal.dump(schedule))
+
+      expect(copy.time(4, :hours).after(time)).to eq Time.utc(2006, 1, 2, 20)
+      expect(copy.intervals).to eq schedule.intervals
+      expect(copy.breaks).to eq schedule.breaks
+      expect(copy.holidays).to eq schedule.holidays
+    end
+
+    it 'round-trips a zone that has converted' do
+      zone = Biz::Time.new('Europe/Berlin')
+      zone.local(time)
+
+      expect(Marshal.load(Marshal.dump(zone)).local(time).hour).to eq 16
+    end
+  end
+
+  it 'stays usable once made Ractor-shareable' do
+    skip 'Ractor is not available' unless defined?(Ractor)
+
+    schedule.in_hours?(Time.utc(2006, 1, 2, 15))
+
+    expect(
+      Ractor.make_shareable(schedule).in_hours?(Time.utc(2006, 1, 2, 15))
+    ).to eq true
+  end
+
   describe Biz::Time do
     it 'accepts an IANA identifier' do
       local = Biz::Time.new('America/Los_Angeles').local(Time.utc(2006, 7, 1, 12))
