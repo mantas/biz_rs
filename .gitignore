@@ -1,0 +1,8 @@
+/target/
+/tmp/
+/pkg/
+/Gemfile.lock
+/lib/biz_rs/*.bundle
+/lib/biz_rs/*.so
+/lib/biz_rs/*.dll
+/lib/biz_rs/[0-9]*/

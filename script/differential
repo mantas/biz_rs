@@ -1,0 +1,253 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Differential test: random schedules and queries run through the original
+# biz gem and through biz_rs in separate processes, results diffed.
+#
+#   script/differential [--cases N] [--seed S] [--show K] [--dump FILE] [--all-zones]
+#
+# The oracle is the biz gem installed in the environment, or the `lib`
+# directory named by BIZ_ORACLE_LIB (a checkout of zendesk/biz). Exits
+# non-zero on any mismatch and prints the cases needed to reproduce it.
+#
+# Europe/Dublin and Africa/Casablanca are left out unless --all-zones is
+# given: for a schedule time inside the repeated hour of a fall-back day the
+# gem picks the occurrence its zone data flags as daylight saving time, which
+# with main-form data (tzinfo-data) is the later one in these negative-saving
+# zones, while biz_rs always picks the earlier occurrence.
+
+require 'date'
+require 'json'
+require 'open3'
+require 'optparse'
+require 'tempfile'
+require 'tzinfo'
+
+options = {cases: 300, seed: Random.new_seed % 1_000_000, show: 5, dump: nil, all_zones: false}
+OptionParser.new do |parser|
+  parser.on('--cases N', Integer) { |n| options[:cases] = n }
+  parser.on('--seed S', Integer) { |s| options[:seed] = s }
+  parser.on('--show K', Integer) { |k| options[:show] = k }
+  parser.on('--dump FILE') { |f| options[:dump] = f }
+  parser.on('--all-zones') { options[:all_zones] = true }
+end.parse!
+
+NEGATIVE_SAVING_ZONES = %w[Europe/Dublin Africa/Casablanca].freeze
+
+ZONES = (
+  %w[
+    Etc/UTC America/Los_Angeles America/New_York America/Sao_Paulo America/Santiago
+    Europe/Berlin Europe/London Asia/Kolkata Asia/Kathmandu Asia/Tokyo
+    Australia/Sydney Australia/Lord_Howe Pacific/Chatham Pacific/Apia Antarctica/Troll
+  ] + (options[:all_zones] ? NEGATIVE_SAVING_ZONES : [])
+).freeze
+
+DAYS    = %w[sun mon tue wed thu fri sat].freeze
+SCALARS = [0, 1, 7, 30, 90, 480, 1500, 5000].freeze
+UNITS   = %w[second seconds minute minutes hour hours].freeze
+
+class Generator
+  def initialize(seed)
+    @rng = Random.new(seed)
+  end
+
+  def kase
+    time_zone = ZONES.sample(random: rng)
+    base      = base_date(time_zone)
+
+    config = {
+      'hours'     => hours,
+      'shifts'    => date_hours(base, rng.rand(0..3)),
+      'breaks'    => date_hours(base, rng.rand(0..3)),
+      'holidays'  => Array.new(rng.rand(0..5)) { near(base, 10).iso8601 },
+      'time_zone' => time_zone
+    }
+
+    {'config' => config, 'queries' => queries(base)}
+  end
+
+  private
+
+  attr_reader :rng
+
+  # At least ten business hours a week, so that the longest walks (5,000
+  # hours) stay within about ten years and never reach 2077, from when
+  # TZInfo stops applying daylight-saving rules while jiff does not.
+  def hours
+    loop do
+      hours = DAYS.sample(rng.rand(1..7), random: rng).to_h { |day| [day, intervals(rng.rand(1..3))] }
+      return hours if weekly_minutes(hours) >= 600
+    end
+  end
+
+  def weekly_minutes(hours)
+    hours.values.sum { |day| day.sum { |start, finish| minute_of(finish) - minute_of(start) } }
+  end
+
+  def minute_of(timestamp)
+    hour, minute = timestamp.split(':').first(2).map(&:to_i)
+    hour * 60 + minute
+  end
+
+  # Near a daylight-saving transition of the zone 40% of the time.
+  def base_date(time_zone)
+    year = rng.rand(2005..2035)
+
+    if rng.rand < 0.4
+      zone = TZInfo::Timezone.get(time_zone)
+      transitions = zone.transitions_up_to(Time.utc(year + 1), Time.utc(year))
+      unless transitions.empty?
+        return transitions.sample(random: rng).at.to_time.utc.to_date + rng.rand(-2..2)
+      end
+    end
+
+    Date.new(year, rng.rand(1..12), rng.rand(1..28))
+  end
+
+  def near(date, days)
+    date + rng.rand(-days..days)
+  end
+
+  def intervals(count)
+    marks = []
+    marks << rng.rand(0..1440) while (marks.uniq!; marks.size < 2 * count)
+
+    marks.sort.each_slice(2).to_h { |start, finish| [stamp(start), stamp(finish)] }
+  end
+
+  def stamp(minute)
+    hour, min = minute.divmod(60)
+
+    if minute < 1440 && rng.rand < 0.2
+      format('%02d:%02d:%02d', hour, min, rng.rand(0..59))
+    else
+      format('%02d:%02d', hour, min)
+    end
+  end
+
+  def date_hours(base, count)
+    Array.new(count) { [near(base, 10).iso8601, intervals(rng.rand(1..2))] }.to_h
+  end
+
+  def instant(base)
+    seconds = Time.utc(base.year, base.month, base.day).to_r + rng.rand(-5 * 86_400..5 * 86_400)
+    seconds += [Rational(1, 4), Rational(1, 2), Rational(999_999_999, 1_000_000_000)].sample(random: rng) if rng.rand < 0.2
+    seconds.to_s
+  end
+
+  def queries(base)
+    instants = Array.new(6) { instant(base) }
+    queries  = []
+
+    instants.each do |t|
+      queries << {'op' => 'in_hours?', 'args' => [t]}
+      queries << {'op' => 'on_break?', 'args' => [t]}
+      queries << {'op' => 'on_holiday?', 'args' => [t]}
+      queries << {'op' => 'local', 'args' => [t]}
+    end
+
+    4.times do
+      t = instants.sample(random: rng)
+      scalar, unit =
+        if rng.rand < 0.25
+          [rng.rand(0..5), %w[day days].sample(random: rng)]
+        else
+          [SCALARS.sample(random: rng), UNITS.sample(random: rng)]
+        end
+      queries << {'op' => 'after', 'args' => [scalar, unit, t]}
+      queries << {'op' => 'before', 'args' => [scalar, unit, t]}
+    end
+
+    3.times do
+      a, b = instants.sample(2, random: rng)
+      queries << {'op' => 'within', 'args' => [a, b]}
+    end
+
+    2.times do
+      t = instants.sample(random: rng)
+      queries << {'op' => 'periods_after', 'args' => [t, 4]}
+      queries << {'op' => 'periods_before', 'args' => [t, 4]}
+    end
+
+    [base, base + 1, near(base, 10)].each do |date|
+      queries << {'op' => 'periods_on', 'args' => [date.iso8601]}
+      queries << {'op' => 'date_active?', 'args' => [date.iso8601]}
+    end
+
+    [0, 1, 3].each do |n|
+      queries << {'op' => 'days_after', 'args' => [n, base.iso8601]}
+      queries << {'op' => 'days_before', 'args' => [n, base.iso8601]}
+    end
+
+    %w[holidays shifts breaks hours].each { |op| queries << {'op' => op, 'args' => []} }
+
+    queries
+  end
+end
+
+generator = Generator.new(options[:seed])
+cases     = Array.new(options[:cases]) { generator.kase }
+
+File.write(options[:dump], JSON.pretty_generate(cases)) if options[:dump]
+
+# The oracle needs gems outside this gem's bundle (biz, clavius), so the
+# workers run outside Bundler's environment. The oracle also depends on the
+# process time zone: the gem builds civil times with a bare `Time.new`, so a
+# local time that does not exist in the process zone is bumped an hour before
+# TZInfo sees it. Pin it to UTC to get the gem's intended results.
+def run_worker(implementation, cases_path, time_zone: 'UTC')
+  worker = File.expand_path('differential_worker.rb', __dir__)
+  env    = {'TZ' => time_zone}
+  output, status =
+    if defined?(Bundler)
+      Bundler.with_unbundled_env { Open3.capture2(env, RbConfig.ruby, worker, implementation, cases_path) }
+    else
+      Open3.capture2(env, RbConfig.ruby, worker, implementation, cases_path)
+    end
+  abort "#{implementation} worker failed (#{status.exitstatus}); output:\n#{output}" unless status.success?
+
+  JSON.parse(output)
+end
+
+cases_file = Tempfile.new(['biz-differential', '.json'])
+cases_file.write(JSON.generate(cases))
+cases_file.flush
+
+oracle = run_worker('oracle', cases_file.path)
+native = run_worker('native', cases_file.path)
+
+# biz_rs must not depend on the process time zone at all.
+unless run_worker('native', cases_file.path, time_zone: 'Pacific/Kiritimati') == native
+  abort 'biz_rs results differ between TZ=UTC and TZ=Pacific/Kiritimati'
+end
+
+mismatches = []
+queries    = 0
+
+cases.each_with_index do |kase, index|
+  expected, actual = oracle[index], native[index]
+
+  if expected['build'] != 'ok' || actual['build'] != 'ok'
+    mismatches << [index, 'build', expected['build'], actual['build'], kase] if expected['build'] != actual['build']
+    next
+  end
+
+  kase['queries'].each_with_index do |query, q|
+    queries += 1
+    next if expected['queries'][q] == actual['queries'][q]
+
+    mismatches << [index, query, expected['queries'][q], actual['queries'][q], kase]
+  end
+end
+
+puts "seed #{options[:seed]}: #{cases.size} cases, #{queries} queries, #{mismatches.size} mismatches"
+
+mismatches.first(options[:show]).each do |index, query, expected, actual, kase|
+  puts
+  puts "case #{index} (#{kase['config']['time_zone']}): #{query.is_a?(Hash) ? "#{query['op']} #{query['args'].inspect}" : query}"
+  puts "  oracle: #{JSON.generate(expected)}"
+  puts "  native: #{JSON.generate(actual)}"
+  puts "  config: #{JSON.generate(kase['config'])}"
+end
+
+exit(mismatches.empty? ? 0 : 1)

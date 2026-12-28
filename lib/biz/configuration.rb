@@ -1,0 +1,184 @@
+# frozen_string_literal: true
+
+# Modified from Zendesk's biz gem (https://github.com/zendesk/biz,
+# Apache-2.0): builds the native schedule the calculations run on.
+
+module Biz
+  class Configuration
+
+    module Default
+      HOURS = {
+        mon: {'09:00' => '17:00'},
+        tue: {'09:00' => '17:00'},
+        wed: {'09:00' => '17:00'},
+        thu: {'09:00' => '17:00'},
+        fri: {'09:00' => '17:00'}
+      }.freeze
+
+      SHIFTS    = [].freeze
+      BREAKS    = [].freeze
+      HOLIDAYS  = [].freeze
+      TIME_ZONE = 'Etc/UTC'
+    end
+
+    def initialize
+      @raw = Raw.new
+
+      yield raw if block_given?
+
+      raw.freeze
+
+      Validation.perform(self)
+    end
+
+    # The compiled schedule the calculations run on. Built on first use so
+    # that, as with the gem's lazily parsed shifts and breaks, a malformed
+    # timestamp in them surfaces when a calculation first needs it.
+    def native
+      @native ||= Native::Schedule.new(
+        raw.hours,
+        raw.shifts,
+        raw.breaks,
+        raw.holidays,
+        raw.time_zone
+      )
+    end
+
+    def intervals
+      @intervals ||=
+        raw
+          .hours
+          .flat_map { |weekday, hours| weekday_intervals(weekday, hours) }
+          .sort
+          .freeze
+    end
+
+    def shifts
+      @shifts ||=
+        raw
+          .shifts
+          .flat_map { |date, hours|
+            hours.map { |timestamps| date_period(date, timestamps) }
+          }
+          .sort
+          .freeze
+    end
+
+    def breaks
+      @breaks ||=
+        raw
+          .breaks
+          .flat_map { |date, hours|
+            hours.map { |timestamps| date_period(date, timestamps) }
+          }
+          .sort
+          .freeze
+    end
+
+    def holidays
+      @holidays ||=
+        raw
+          .holidays
+          .to_a
+          .uniq
+          .map { |date| Holiday.new(date, time_zone) }
+          .sort
+          .freeze
+    end
+
+    def time_zone
+      @time_zone ||= TZInfo::TimezoneProxy.new(raw.time_zone)
+    end
+
+    def weekdays
+      @weekdays ||= raw.hours.keys.uniq.freeze
+    end
+
+    def &(other)
+      self.class.new do |config|
+        config.hours     = Interval.to_hours(intersected_intervals(other))
+        config.breaks    = combined_breaks(other)
+        config.holidays  = [*raw.holidays, *other.raw.holidays].map(&:to_date)
+        config.time_zone = raw.time_zone
+      end
+    end
+
+    protected
+
+    attr_reader :raw
+
+    private
+
+    def to_proc
+      proc do |config|
+        config.hours     = raw.hours
+        config.shifts    = raw.shifts
+        config.breaks    = raw.breaks
+        config.holidays  = raw.holidays
+        config.time_zone = raw.time_zone
+      end
+    end
+
+    def time
+      @time ||= Time.new(time_zone)
+    end
+
+    def weekday_intervals(weekday, hours)
+      hours.map { |start_timestamp, end_timestamp|
+        Interval.new(
+          WeekTime.start(
+            DayOfWeek.from_symbol(weekday).start_minute +
+              DayTime.from_timestamp(start_timestamp).day_minute
+          ),
+          WeekTime.end(
+            DayOfWeek.from_symbol(weekday).start_minute +
+              DayTime.from_timestamp(end_timestamp).day_minute
+          ),
+          time_zone
+        )
+      }
+    end
+
+    def date_period(date, timestamps)
+      TimeSegment.new(
+        time.on_date(date, DayTime.from_timestamp(timestamps.first)),
+        time.on_date(date, DayTime.from_timestamp(timestamps.last))
+      )
+    end
+
+    def intersected_intervals(other)
+      intervals.flat_map { |interval|
+        other
+          .intervals
+          .map { |other_interval| interval & other_interval }
+          .reject(&:empty?)
+      }
+    end
+
+    def combined_breaks(other)
+      Hash.new do |config, date| config.store(date, {}) end.tap do |combined|
+        [raw.breaks, other.raw.breaks].each do |configured|
+          configured.each do |date, breaks| combined[date].merge!(breaks) end
+        end
+      end
+    end
+
+    Raw = Struct.new(:hours, :shifts, :breaks, :holidays, :time_zone) do
+      def initialize(*)
+        super
+
+        self.hours     ||= Default::HOURS
+        self.shifts    ||= Default::SHIFTS
+        self.breaks    ||= Default::BREAKS
+        self.holidays  ||= Default::HOLIDAYS
+        self.time_zone ||= Default::TIME_ZONE
+      end
+
+      alias_method :business_hours=, :hours=
+    end
+
+    private_constant :Raw,
+                     :Default
+
+  end
+end

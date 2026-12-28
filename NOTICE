@@ -1,0 +1,12 @@
+biz_rs and the biz crate
+
+This project is derived from the `biz` Ruby gem by Zendesk
+(https://github.com/zendesk/biz), Copyright 2015-19 Zendesk, licensed under the
+Apache License, Version 2.0 (see LICENSE).
+
+crates/biz is a port of the gem to Rust. lib/biz and spec contain the gem's
+Ruby code; the files changed for biz_rs state so in their header comment.
+
+The business-day calculations follow the `clavius` Ruby gem
+(https://github.com/zendesk/clavius), also by Zendesk under Apache-2.0,
+which `biz` delegates to.

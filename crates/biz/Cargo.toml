@@ -1,0 +1,16 @@
+[package]
+name = "biz"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Time calculations using business hours. A Rust port of Zendesk's biz Ruby gem."
+license = "Apache-2.0"
+readme = "README.md"
+keywords = ["business-hours", "business-time", "schedule", "working-hours", "sla"]
+categories = ["date-and-time"]
+
+[dependencies]
+jiff = "0.2"
+
+[dev-dependencies]
+proptest = "1.11.0"
