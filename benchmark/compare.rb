@@ -3,7 +3,8 @@
 
 # Times the same workloads on the original `biz` gem and on `biz_rs`.
 #
-#   IMPL=ruby   ruby benchmark/compare.rb   # needs the biz gem installed
+#   IMPL=ruby   ruby benchmark/compare.rb   # the installed biz gem, or the
+#                                           # checkout's `lib` in BIZ_ORACLE_LIB
 #   IMPL=native ruby benchmark/compare.rb   # needs `rake compile` first
 #
 # `cargo run --release --example bench -p biz` runs the workloads on the
@@ -16,7 +17,11 @@ if ENV['IMPL'] == 'native'
   $LOAD_PATH.unshift(File.expand_path('../lib', __dir__))
   require 'biz'
 else
-  gem 'biz'
+  if ENV['BIZ_ORACLE_LIB']
+    $LOAD_PATH.unshift(File.expand_path(ENV['BIZ_ORACLE_LIB']))
+  else
+    gem 'biz'
+  end
   require 'biz'
 end
 

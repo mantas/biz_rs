@@ -167,6 +167,17 @@ cheap and the schedule can be shared between threads.
 - Builder methods accumulate: calling `hours` twice for the same day adds
   intervals rather than replacing them. The `set_*` methods replace.
 
+## Behaviour kept from the Ruby gem
+
+Shifts replace the weekly hours of their date by comparing dates in UTC,
+not in the schedule's time zone: a weekly period is dropped only when it
+and a shift start on the same UTC date. In a zone far enough from UTC the
+two can start on different UTC dates although they are on the same local
+date, and then both stay in force and their overlap is counted twice. With
+Monday hours of 09:00 to 17:00 in `Asia/Tokyo`, a Monday shift of 08:00 to
+10:00 starts on Sunday in UTC and does not replace the weekly period. The
+gem does the same, and the port keeps its results.
+
 ## License
 
 Apache-2.0, like the original gem. See `LICENSE` and `NOTICE`.

@@ -10,8 +10,9 @@ This repository holds two things:
   [`crates/biz/README.md`](crates/biz/README.md).
 - **`biz_rs`** — a Ruby gem exposing the gem's public `Biz` API, with
   every calculation delegated to the Rust crate through a `magnus`
-  extension in `ext/biz_rs`. The original gem's spec suite runs
-  unchanged against it.
+  extension in `ext/biz_rs`. The original gem's spec suite runs against
+  it; the two examples that mocked TZInfo were rewritten to use real zone
+  data, which their files say in a header.
 
 ## Using the gem
 
@@ -69,6 +70,10 @@ shift or break timestamp raises `Biz::Error::Configuration` when a
 calculation first needs it, as in the gem; malformed hours still fail at
 `Biz::Schedule.new`.
 
+`Marshal.dump` of a schedule writes its settings only; the loaded copy
+compiles its own native schedule on first use. A schedule that has run a
+calculation can be passed to `Ractor.make_shareable`.
+
 All time-zone conversions, including those behind `schedule.in_zone` and
 the Ruby value objects (`Biz::Interval`, `Biz::Holiday`, the shifts and
 breaks), run through `jiff` on the system `zoneinfo` database (with a
@@ -107,21 +112,45 @@ returns.
   day (for example 03:17 on an EU spring-forward Sunday for a New York
   schedule) is bumped an hour before the schedule's zone is applied; biz_rs
   resolves civil times in the schedule's zone only.
-- Instants are bounded by `jiff`'s range (roughly the years -9999 to 9999);
-  a calculation that runs out of business time inside that range returns the
-  bound instead of raising.
+- Times and dates are bounded by `jiff`'s range, the years -9999 to 9999.
+  A time or date argument outside it raises `RangeError`, as does a
+  calculation whose result would fall outside it (`time(10**12,
+  :hours).after`, which the gem would walk towards for a very long time).
+  A holiday, shift or break configured outside the range raises
+  `RangeError` when a calculation first needs it.
+- A time argument is anything that responds to `to_time`: a `Time`, a
+  `DateTime`, an `ActiveSupport::TimeWithZone`. The gem calls `utc` on it
+  instead. A plain `Date` is refused, because its `to_time` is midnight in
+  the process time zone. Arguments that are refused raise `TypeError`
+  where the gem raises `NoMethodError`.
+
+### Behaviour kept from `biz`
+
+Shifts replace the weekly hours of their date by comparing dates in UTC,
+not in the schedule's time zone: a weekly period is dropped only when it
+and a shift start on the same UTC date. In a zone far enough from UTC the
+two can start on different UTC dates although they are on the same local
+date, and then both stay in force. With Monday hours of 09:00 to 17:00 in
+`Asia/Tokyo` and a Monday shift of 08:00 to 10:00, the shift starts on
+Sunday in UTC, the weekly period is kept, and the hour from 09:00 to 10:00
+is counted twice. This is the gem's behaviour (1.8.2 and 2.0.0), kept so
+that results stay identical to it; `crates/biz` behaves the same way.
 
 ## Development
 
 Requirements: Rust 1.85+, Ruby 3.2+, `bundle install`.
 
 ```sh
-cargo test                       # the Rust crate
+cargo test                       # the Rust crate; needs no Ruby
 bundle exec rake compile         # build the extension into lib/biz_rs/
 bundle exec rspec                # the gem's spec suite against the extension
 bundle exec rake                 # both of the above
 gem build biz_rs.gemspec     # package; installs compile from source via rb_sys
 ```
+
+`cargo test` and `cargo build` cover `crates/biz` only, the workspace's
+default member; add `--workspace` to include the extension, which needs a
+Ruby that `rb-sys` can find.
 
 `benchmark/compare.rb` times the same workloads on the original gem
 (`IMPL=ruby`) and on this one (`IMPL=native`); `cargo run --release
@@ -132,9 +161,13 @@ Two checks go beyond the spec suite:
 - `script/differential` generates random schedules and queries, runs them
   through the original gem and through biz_rs in separate processes and
   diffs every result (`--cases`, `--seed`, `--dump`). The oracle is the
-  installed `biz` gem or the checkout named by `BIZ_ORACLE_LIB`. It also
-  verifies that biz_rs gives the same results under different process
-  time zones.
+  installed `biz` gem or the `lib` directory of the checkout named by
+  `BIZ_ORACLE_LIB`, and the script prints which version it ran. biz_rs
+  ports biz 2.0.0, which at the time of writing is on the `master` branch
+  of zendesk/biz but not on RubyGems, where the latest is 1.8.2; diff
+  against a checkout to cover 2.0.0. `benchmark/compare.rb` honours
+  `BIZ_ORACLE_LIB` too. The script also verifies that biz_rs gives the
+  same results under different process time zones.
 - `crates/biz/tests/properties.rs` checks invariants on generated inputs
   with `proptest`: periods are bounded and ordered, `within` is additive
   and never exceeds the elapsed time, zero business time brackets the

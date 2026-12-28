@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/biz", "ext/biz_rs"]
+# The extension links against Ruby, so a bare `cargo test` or `cargo build`
+# covers the crate alone; `rake compile` builds the extension.
+default-members = ["crates/biz"]
 
 # Time-zone arithmetic in jiff is far too slow unoptimised for the
 # property tests; optimise dependencies only, keeping this crate debuggable.

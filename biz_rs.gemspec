@@ -13,8 +13,7 @@ Gem::Specification.new do |spec|
     A drop-in implementation of the biz gem's API whose business-time
     calculations run in a native extension written in Rust.
   DESCRIPTION
-  spec.homepage = 'https://github.com/zendesk/biz'
-  spec.license  = 'Apache-2.0'
+  spec.license = 'Apache-2.0'
 
   spec.required_ruby_version = '>= 3.2'
 

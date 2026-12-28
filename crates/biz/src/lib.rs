@@ -72,7 +72,7 @@
 //! # Global schedule
 //!
 //! Like the gem, the crate keeps one process-wide schedule for the
-//! [`configure`], [`time`], [`within`], [`in_hours`] and related free
+//! [`configure`], [`time()`], [`within`], [`in_hours`] and related free
 //! functions, and for the [`ext`] traits. Prefer passing a [`Schedule`]
 //! around; it is cheap to clone.
 //!

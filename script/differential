@@ -7,8 +7,9 @@
 #   script/differential [--cases N] [--seed S] [--show K] [--dump FILE] [--all-zones]
 #
 # The oracle is the biz gem installed in the environment, or the `lib`
-# directory named by BIZ_ORACLE_LIB (a checkout of zendesk/biz). Exits
-# non-zero on any mismatch and prints the cases needed to reproduce it.
+# directory named by BIZ_ORACLE_LIB (a checkout of zendesk/biz); its version
+# is printed with the result. Exits non-zero on any mismatch and prints the
+# cases needed to reproduce it.
 #
 # Europe/Dublin and Africa/Casablanca are left out unless --all-zones is
 # given: for a schedule time inside the repeated hour of a fall-back day the
@@ -213,13 +214,17 @@ cases_file = Tempfile.new(['biz-differential', '.json'])
 cases_file.write(JSON.generate(cases))
 cases_file.flush
 
-oracle = run_worker('oracle', cases_file.path)
-native = run_worker('native', cases_file.path)
+oracle_run = run_worker('oracle', cases_file.path)
+oracle     = oracle_run.fetch('results')
+native     = run_worker('native', cases_file.path).fetch('results')
 
 # biz_rs must not depend on the process time zone at all.
-unless run_worker('native', cases_file.path, time_zone: 'Pacific/Kiritimati') == native
+unless run_worker('native', cases_file.path, time_zone: 'Pacific/Kiritimati').fetch('results') == native
   abort 'biz_rs results differ between TZ=UTC and TZ=Pacific/Kiritimati'
 end
+
+oracle_source = ENV['BIZ_ORACLE_LIB'] ? "BIZ_ORACLE_LIB=#{ENV['BIZ_ORACLE_LIB']}" : 'installed gem'
+puts "oracle: biz #{oracle_run.fetch('version')} (#{oracle_source})"
 
 mismatches = []
 queries    = 0

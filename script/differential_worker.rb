@@ -110,4 +110,4 @@ results = JSON.parse(File.read(cases_path)).map do |kase|
   end
 end
 
-puts JSON.generate(results)
+puts JSON.generate('version' => Biz::VERSION, 'results' => results)
