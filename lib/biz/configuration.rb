@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 # Modified from Zendesk's biz gem (https://github.com/zendesk/biz,
-# Apache-2.0): builds the native schedule the calculations run on.
+# Apache-2.0): builds the native schedule the calculations run on, dumps
+# only its settings when marshalled, and gives shifts and breaks its time
+# zone.
 
 module Biz
   class Configuration
@@ -42,6 +44,16 @@ module Biz
         raw.holidays,
         raw.time_zone
       )
+    end
+
+    # Only the settings are dumped. The native schedule cannot be, and the
+    # rest is derived from the settings again on first use.
+    def marshal_dump
+      raw
+    end
+
+    def marshal_load(raw)
+      @raw = raw
     end
 
     def intervals
@@ -142,7 +154,8 @@ module Biz
     def date_period(date, timestamps)
       TimeSegment.new(
         time.on_date(date, DayTime.from_timestamp(timestamps.first)),
-        time.on_date(date, DayTime.from_timestamp(timestamps.last))
+        time.on_date(date, DayTime.from_timestamp(timestamps.last)),
+        time_zone
       )
     end
 

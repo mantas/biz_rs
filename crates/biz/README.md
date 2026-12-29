@@ -4,6 +4,9 @@ Time calculations using business hours, in Rust. A port of Zendesk's
 [`biz`](https://github.com/zendesk/biz) Ruby gem (v2.0.0) built on
 [`jiff`](https://docs.rs/jiff) for dates, instants and time zones.
 
+The [`biz_rs`](https://github.com/mantas/biz_rs) Ruby gem in the same
+repository is built on this crate.
+
 ## Features
 
 - Multiple intervals per day, intervals spanning the entire day.
@@ -146,6 +149,19 @@ cheap and the schedule can be shared between threads.
 
 ## Differences from the Ruby gem
 
+- A shift replaces the weekly hours of its date in the schedule's time
+  zone. The gem (1.8.2 and 2.0.0) compares the two dates in UTC, so in a
+  zone far enough from UTC a shift can leave the hours of its own date in
+  force, or take out those of the day before or after. With Monday hours of
+  09:00 to 17:00 in `Asia/Tokyo`, the gem keeps them next to a Monday shift
+  of 08:00 to 10:00 and counts the hour from 09:00 to 10:00 twice; this
+  crate keeps the shift alone, as the gem does with the open fix
+  zendesk/biz#156 applied. Every `TimeSegment` a schedule produces carries
+  the schedule's time zone, also when it is cut by `&` or `difference`, and
+  `TimeSegment::date` is the date it starts on in that zone (in UTC for a
+  segment built with `TimeSegment::new`). Because of the time zone a
+  `TimeSegment` is `Clone` but not `Copy`; comparisons look at its two
+  instants only.
 - Instants are bounded by `jiff`'s range (roughly the years -9999 to 9999).
   `time::BIG_BANG` and `time::HEAT_DEATH` are its minimum and maximum
   timestamps, and a calculation that runs out of business time before that
@@ -169,4 +185,5 @@ cheap and the schedule can be shared between threads.
 
 ## License
 
-Apache-2.0, like the original gem. See `LICENSE` and `NOTICE`.
+Apache-2.0, like the original gem. See [`LICENSE`](../../LICENSE) and
+[`NOTICE`](../../NOTICE) at the root of the repository.

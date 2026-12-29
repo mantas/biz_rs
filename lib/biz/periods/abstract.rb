@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 # Modified from Zendesk's biz gem (https://github.com/zendesk/biz,
-# Apache-2.0): periods come from the native schedule.
+# Apache-2.0): periods come from the native schedule and carry its time
+# zone.
 
 module Biz
   module Periods
@@ -28,7 +29,7 @@ module Biz
           native = native_periods
 
           while (period = native.next)
-            yielder << TimeSegment.new(*period)
+            yielder << TimeSegment.new(*period, schedule.time_zone)
           end
         end.lazy
       end

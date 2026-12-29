@@ -44,3 +44,8 @@ pub(crate) fn seconds_between(start: Timestamp, end: Timestamp) -> i64 {
 pub(crate) fn utc_date(time: Timestamp) -> Date {
     time.to_zoned(TimeZone::UTC).date()
 }
+
+/// The calendar date of an instant in a time zone.
+pub(crate) fn local_date(time: Timestamp, time_zone: &TimeZone) -> Date {
+    time_zone.to_offset(time).to_datetime(time).date()
+}

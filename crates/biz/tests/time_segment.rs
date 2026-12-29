@@ -145,3 +145,80 @@ fn compares_by_start_then_end() {
     assert!(subject() < segment(start_time(), shift(end_time(), 1)));
     assert!(subject() == segment(start_time(), end_time()));
 }
+
+mod time_zone {
+    use super::*;
+    use jiff::tz::TimeZone;
+
+    fn tokyo() -> TimeZone {
+        TimeZone::get("Asia/Tokyo").unwrap()
+    }
+
+    fn at(day: i8, hour: i8) -> Timestamp {
+        in_zone("Asia/Tokyo", local(2026, 1, day, hour, 0))
+    }
+
+    /// Monday 08:00 to Tuesday 10:00 in Tokyo; it starts on Sunday in UTC.
+    fn zoned() -> TimeSegment {
+        TimeSegment::in_zone(at(5, 8), at(6, 10), tokyo())
+    }
+
+    #[test]
+    fn the_date_is_the_start_date_in_the_time_zone() {
+        assert_eq!(zoned().date(), date(2026, 1, 5));
+        assert_eq!(zoned().time_zone(), Some(&tokyo()));
+    }
+
+    #[test]
+    fn without_a_time_zone_the_date_is_the_start_date_in_utc() {
+        let plain = segment(at(5, 8), at(6, 10));
+
+        assert_eq!(plain.date(), date(2026, 1, 4));
+        assert_eq!(plain.time_zone(), None);
+    }
+
+    #[test]
+    fn the_time_zone_plays_no_part_in_comparisons() {
+        let plain = segment(at(5, 8), at(6, 10));
+
+        assert_eq!(zoned(), plain);
+        assert_eq!(zoned().cmp(&plain), std::cmp::Ordering::Equal);
+    }
+
+    #[test]
+    fn an_intersection_keeps_the_time_zone() {
+        let cut = zoned() & segment(at(6, 1), at(7, 0));
+
+        assert_eq!(cut, segment(at(6, 1), at(6, 10)));
+        assert_eq!(cut.time_zone(), Some(&tokyo()));
+        // 01:00 on Tuesday in Tokyo is still Monday in UTC.
+        assert_eq!(cut.date(), date(2026, 1, 6));
+    }
+
+    #[test]
+    fn an_intersection_takes_the_time_zone_of_either_segment() {
+        let cut = TimeSegment::after(at(6, 1)) & zoned();
+
+        assert_eq!(cut.time_zone(), Some(&tokyo()));
+        assert_eq!(cut.date(), date(2026, 1, 6));
+        assert_eq!(
+            (segment(at(5, 8), at(5, 9)) & segment(at(5, 8), at(5, 9))).time_zone(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_difference_keeps_the_time_zone() {
+        let pieces = zoned().difference(&segment(at(5, 12), at(6, 1)));
+
+        assert_eq!(
+            pieces,
+            [segment(at(5, 8), at(5, 12)), segment(at(6, 1), at(6, 10))]
+        );
+        for piece in &pieces {
+            assert_eq!(piece.time_zone(), Some(&tokyo()));
+        }
+        assert_eq!(pieces[0].date(), date(2026, 1, 5));
+        assert_eq!(pieces[1].date(), date(2026, 1, 6));
+    }
+}

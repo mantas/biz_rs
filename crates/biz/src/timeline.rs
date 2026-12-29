@@ -87,12 +87,14 @@ where
 
             let (period, occurred) = match self.direction {
                 Direction::Forward => {
-                    let period = period & TimeSegment::new(period.start_time(), self.terminus);
-                    (period, period.start_time() > self.terminus)
+                    let period = period.clip(time::BIG_BANG, self.terminus);
+                    let occurred = period.start_time() > self.terminus;
+                    (period, occurred)
                 }
                 Direction::Backward => {
-                    let period = period & TimeSegment::new(self.terminus, period.end_time());
-                    (period, period.end_time() <= self.terminus)
+                    let period = period.clip(self.terminus, time::HEAT_DEATH);
+                    let occurred = period.end_time() <= self.terminus;
+                    (period, occurred)
                 }
             };
 
@@ -137,18 +139,16 @@ where
 
             let scoped_period = match self.direction {
                 Direction::Forward => {
-                    period
-                        & TimeSegment::new(
-                            period.start_time(),
-                            time::add_seconds(period.start_time(), self.remaining.in_seconds()),
-                        )
+                    let end_time =
+                        time::add_seconds(period.start_time(), self.remaining.in_seconds());
+
+                    period.clip(time::BIG_BANG, end_time)
                 }
                 Direction::Backward => {
-                    period
-                        & TimeSegment::new(
-                            time::add_seconds(period.end_time(), -self.remaining.in_seconds()),
-                            period.end_time(),
-                        )
+                    let start_time =
+                        time::add_seconds(period.end_time(), -self.remaining.in_seconds());
+
+                    period.clip(start_time, time::HEAT_DEATH)
                 }
             };
 

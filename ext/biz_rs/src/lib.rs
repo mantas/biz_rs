@@ -13,7 +13,19 @@ use magnus::{
     function, method, prelude::*, r_hash::ForEach,
 };
 
-#[magnus::wrap(class = "Biz::Native::Schedule", free_immediately)]
+/// The years `jiff` can represent, named in every out-of-range error.
+const SUPPORTED_RANGE: &str = "biz_rs supports the years -9999 to 9999";
+
+// Schedules and zones are immutable once built, which is what lets a frozen
+// one be shared between Ractors.
+const _: fn() = || {
+    fn shareable<T: Send + Sync>() {}
+
+    shareable::<biz::Schedule>();
+    shareable::<biz::Zone>();
+};
+
+#[magnus::wrap(class = "Biz::Native::Schedule", free_immediately, frozen_shareable)]
 struct Schedule(biz::Schedule);
 
 impl Schedule {
@@ -46,7 +58,7 @@ impl Schedule {
         let unit = unit_from(ruby, unit)?;
         let time = timestamp_from(ruby, time)?;
 
-        time_to(ruby, rb_self.0.time(scalar, unit).before(time))
+        calculated_time_to(ruby, rb_self.0.time(scalar, unit).before(time))
     }
 
     fn time_after(
@@ -59,7 +71,7 @@ impl Schedule {
         let unit = unit_from(ruby, unit)?;
         let time = timestamp_from(ruby, time)?;
 
-        time_to(ruby, rb_self.0.time(scalar, unit).after(time))
+        calculated_time_to(ruby, rb_self.0.time(scalar, unit).after(time))
     }
 
     fn within(ruby: &Ruby, rb_self: &Self, origin: Value, terminus: Value) -> Result<i64, Error> {
@@ -210,7 +222,7 @@ impl Periods {
 /// Conversions between local civil times in one time zone and instants, so
 /// that the Ruby value objects use the same time-zone data as the
 /// calculations.
-#[magnus::wrap(class = "Biz::Native::Zone", free_immediately)]
+#[magnus::wrap(class = "Biz::Native::Zone", free_immediately, frozen_shareable)]
 struct Zone(biz::Zone);
 
 impl Zone {
@@ -293,20 +305,47 @@ fn unit_from(ruby: &Ruby, unit: Symbol) -> Result<Unit, Error> {
 }
 
 fn timestamp_from(ruby: &Ruby, value: Value) -> Result<Timestamp, Error> {
-    let time: Value = if value.respond_to("to_time", false)? {
-        value.funcall("to_time", ())?
-    } else {
+    if !value.respond_to("to_time", false)? || is_plain_date(ruby, value)? {
         return Err(Error::new(
             ruby.exception_type_error(),
             format!("no implicit conversion of {} into Time", value.class()),
         ));
-    };
+    }
 
+    let time: Value = value.funcall("to_time", ())?;
     let seconds: i64 = time.funcall("to_i", ())?;
     let nanoseconds: i64 = time.funcall("nsec", ())?;
 
-    Timestamp::new(seconds, nanoseconds as i32)
-        .map_err(|error| Error::new(ruby.exception_range_error(), error.to_string()))
+    Timestamp::new(seconds, nanoseconds as i32).map_err(|_| {
+        Error::new(
+            ruby.exception_range_error(),
+            format!("time out of range: {SUPPORTED_RANGE}"),
+        )
+    })
+}
+
+/// A `Date` that is not a `DateTime` names no instant: its `to_time` is
+/// midnight in the process time zone, so accepting it would make results
+/// depend on where the process runs.
+fn is_plain_date(ruby: &Ruby, value: Value) -> Result<bool, Error> {
+    let date: RClass = ruby.class_object().const_get("Date")?;
+    let date_time: RClass = ruby.class_object().const_get("DateTime")?;
+
+    Ok(value.is_kind_of(date) && !value.is_kind_of(date_time))
+}
+
+/// The result of a calculation. The crate returns the bound of its timeline
+/// when a calculation runs past it; a Ruby `Time` has no such bound, so the
+/// caller would take it for a real answer.
+fn calculated_time_to(ruby: &Ruby, timestamp: Timestamp) -> Result<Value, Error> {
+    if timestamp == biz::time::BIG_BANG || timestamp == biz::time::HEAT_DEATH {
+        return Err(Error::new(
+            ruby.exception_range_error(),
+            format!("result out of range: {SUPPORTED_RANGE}"),
+        ));
+    }
+
+    time_to(ruby, timestamp)
 }
 
 fn time_to(ruby: &Ruby, timestamp: Timestamp) -> Result<Value, Error> {
@@ -344,15 +383,16 @@ fn date_from(ruby: &Ruby, value: Value) -> Result<Date, Error> {
     let month: i64 = date.funcall("month", ())?;
     let day: i64 = date.funcall("mday", ())?;
 
-    let component = |value: i64| {
-        i8::try_from(value)
-            .map_err(|_| Error::new(ruby.exception_range_error(), "date out of range"))
+    let out_of_range = || {
+        Error::new(
+            ruby.exception_range_error(),
+            format!("date out of range: {SUPPORTED_RANGE}"),
+        )
     };
-    let year = i16::try_from(year)
-        .map_err(|_| Error::new(ruby.exception_range_error(), "date out of range"))?;
+    let component = |value: i64| i8::try_from(value).map_err(|_| out_of_range());
+    let year = i16::try_from(year).map_err(|_| out_of_range())?;
 
-    Date::new(year, component(month)?, component(day)?)
-        .map_err(|error| Error::new(ruby.exception_range_error(), error.to_string()))
+    Date::new(year, component(month)?, component(day)?).map_err(|_| out_of_range())
 }
 
 fn date_to(ruby: &Ruby, date: Date) -> Result<Value, Error> {
@@ -372,7 +412,7 @@ fn hours_from(ruby: &Ruby, value: Value) -> Result<Hours, Error> {
     let mut hours = Hours::new();
 
     RHash::try_convert(value)?.foreach(|day: Value, periods: Value| {
-        let name = name_from(ruby, day)?;
+        let name = text_from(ruby, day, "day of week")?;
         let day = DayOfWeek::from_symbol(&name).ok_or_else(|| {
             Error::new(
                 ruby.exception_arg_error(),
@@ -380,7 +420,10 @@ fn hours_from(ruby: &Ruby, value: Value) -> Result<Hours, Error> {
             )
         })?;
 
-        hours.entry(day).or_default().extend(periods_from(periods)?);
+        hours
+            .entry(day)
+            .or_default()
+            .extend(periods_from(ruby, periods)?);
 
         Ok(ForEach::Continue)
     })?;
@@ -402,7 +445,7 @@ fn date_hours_from(ruby: &Ruby, value: Value) -> Result<DateHours, Error> {
         date_hours
             .entry(date_from(ruby, date)?)
             .or_default()
-            .extend(periods_from(periods)?);
+            .extend(periods_from(ruby, periods)?);
 
         Ok(ForEach::Continue)
     })?;
@@ -410,11 +453,16 @@ fn date_hours_from(ruby: &Ruby, value: Value) -> Result<DateHours, Error> {
     Ok(date_hours)
 }
 
-fn periods_from(value: Value) -> Result<BTreeMap<String, String>, Error> {
+/// Timestamps may be strings or symbols, as in the gem: `{'09:00': '17:00'}`
+/// has symbol keys.
+fn periods_from(ruby: &Ruby, value: Value) -> Result<BTreeMap<String, String>, Error> {
     let mut periods = BTreeMap::new();
 
-    RHash::try_convert(value)?.foreach(|start: String, end: String| {
-        periods.insert(start, end);
+    RHash::try_convert(value)?.foreach(|start: Value, end: Value| {
+        periods.insert(
+            text_from(ruby, start, "timestamp")?,
+            text_from(ruby, end, "timestamp")?,
+        );
 
         Ok(ForEach::Continue)
     })?;
@@ -451,13 +499,17 @@ fn time_zone_from(ruby: &Ruby, value: Value) -> Result<String, Error> {
     ))
 }
 
-fn name_from(ruby: &Ruby, value: Value) -> Result<String, Error> {
+fn text_from(ruby: &Ruby, value: Value, what: &str) -> Result<String, Error> {
     if let Some(symbol) = Symbol::from_value(value) {
         return Ok(symbol.name()?.into_owned());
     }
 
-    String::try_convert(value)
-        .map_err(|_| Error::new(ruby.exception_type_error(), "day of week must be a symbol"))
+    String::try_convert(value).map_err(|_| {
+        Error::new(
+            ruby.exception_type_error(),
+            format!("{what} must be a string or a symbol"),
+        )
+    })
 }
 
 fn biz_error(ruby: &Ruby, error: biz::Error) -> Error {

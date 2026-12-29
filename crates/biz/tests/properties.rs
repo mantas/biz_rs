@@ -22,6 +22,18 @@ const ZONES: [&str; 12] = [
     "Antarctica/Troll",
 ];
 
+/// Zones on both sides of UTC without a clock change between 2005 and 2035,
+/// where no local time is skipped or repeated.
+const STEADY_ZONES: [&str; 7] = [
+    "Etc/UTC",
+    "America/Phoenix",
+    "Pacific/Honolulu",
+    "Asia/Kolkata",
+    "Asia/Kathmandu",
+    "Asia/Tokyo",
+    "Pacific/Kiritimati",
+];
+
 /// Instants between 2005 and 2035, on whole seconds.
 fn arb_timestamp() -> impl Strategy<Value = Timestamp> {
     (1_104_537_600i64..2_082_758_400).prop_map(|second| Timestamp::from_second(second).unwrap())
@@ -55,11 +67,22 @@ fn stamp(minute: i64) -> String {
     format!("{:02}:{:02}", minute / 60, minute % 60)
 }
 
-fn arb_date_hours() -> impl Strategy<Value = Vec<(Date, Vec<(String, String)>)>> {
-    proptest::collection::vec((arb_date(), arb_intervals()), 0..=3)
+/// Hours on distinct dates, so that the intervals of a date never overlap.
+fn arb_date_hours(
+    count: std::ops::RangeInclusive<usize>,
+) -> impl Strategy<Value = Vec<(Date, Vec<(String, String)>)>> {
+    proptest::collection::btree_map(arb_date(), arb_intervals(), count)
+        .prop_map(|date_hours| date_hours.into_iter().collect())
 }
 
 fn arb_builder(with_shifts: bool) -> impl Strategy<Value = Builder> {
+    arb_builder_in(&ZONES, if with_shifts { 0..=3 } else { 0..=0 })
+}
+
+fn arb_builder_in(
+    zones: &'static [&'static str],
+    shifts: std::ops::RangeInclusive<usize>,
+) -> impl Strategy<Value = Builder> {
     let days = proptest::collection::btree_set(0i64..7, 1..=7);
     let hours = days.prop_flat_map(|days| {
         proptest::collection::vec(arb_intervals(), days.len()).prop_map(move |intervals| {
@@ -69,18 +92,13 @@ fn arb_builder(with_shifts: bool) -> impl Strategy<Value = Builder> {
                 .collect::<Vec<_>>()
         })
     });
-    let shifts = if with_shifts {
-        arb_date_hours().boxed()
-    } else {
-        Just(Vec::new()).boxed()
-    };
 
     (
         hours,
-        shifts,
-        arb_date_hours(),
+        arb_date_hours(shifts),
+        arb_date_hours(0..=3),
         proptest::collection::vec(arb_date(), 0..=5),
-        proptest::sample::select(ZONES.as_slice()),
+        proptest::sample::select(zones),
     )
         .prop_map(|(hours, shifts, breaks, holidays, zone)| {
             let mut builder = Schedule::builder().time_zone(zone).holidays(holidays);
@@ -100,6 +118,30 @@ fn arb_builder(with_shifts: bool) -> impl Strategy<Value = Builder> {
 fn arb_schedule(with_shifts: bool) -> impl Strategy<Value = Schedule> {
     arb_builder(with_shifts)
         .prop_map(|builder| builder.build().expect("generated configurations are valid"))
+}
+
+/// A schedule with at least one shift, and an instant within three days of
+/// the start of one of its shifts.
+fn arb_shifted(zones: &'static [&'static str]) -> impl Strategy<Value = (Schedule, Timestamp)> {
+    (
+        arb_builder_in(zones, 1..=3),
+        any::<proptest::sample::Index>(),
+        -3 * time::DAY_SECONDS..=3 * time::DAY_SECONDS,
+    )
+        .prop_map(|(builder, index, offset)| {
+            let schedule = builder.build().expect("generated configurations are valid");
+            let origin = shift(index.get(schedule.shifts()).start_time(), offset);
+
+            (schedule, origin)
+        })
+}
+
+/// Twelve periods either side of an instant.
+fn periods_around(schedule: &Schedule, origin: Timestamp) -> [Vec<TimeSegment>; 2] {
+    [
+        schedule.periods().after(origin).take(12).collect(),
+        schedule.periods().before(origin).take(12).collect(),
+    ]
 }
 
 fn arb_unit() -> impl Strategy<Value = Unit> {
@@ -146,6 +188,47 @@ proptest! {
         for pair in periods.windows(2) {
             prop_assert!(pair[0].end_time() <= pair[1].start_time(), "{:?} overlaps {:?}", pair[0], pair[1]);
         }
+    }
+
+    #[test]
+    fn periods_around_shifts_never_overlap((schedule, origin) in arb_shifted(&STEADY_ZONES)) {
+        let [after, before] = periods_around(&schedule, origin);
+
+        for pair in after.windows(2) {
+            prop_assert!(pair[0].end_time() <= pair[1].start_time(), "{:?} overlaps {:?}", pair[0], pair[1]);
+        }
+        for pair in before.windows(2) {
+            prop_assert!(pair[1].end_time() <= pair[0].start_time(), "{:?} overlaps {:?}", pair[1], pair[0]);
+        }
+    }
+
+    #[test]
+    fn periods_on_the_date_of_a_shift_lie_within_a_shift((schedule, origin) in arb_shifted(&ZONES)) {
+        let shifts = schedule.shifts();
+
+        for period in periods_around(&schedule, origin).iter().flatten() {
+            if shifts.iter().any(|shift| shift.date() == period.date()) {
+                prop_assert!(
+                    shifts.iter().any(|shift| shift.start_time() <= period.start_time() && period.end_time() <= shift.end_time()),
+                    "{period:?} starts on the date of a shift and is not part of one"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn periods_carry_the_date_they_start_on_in_the_schedules_time_zone((schedule, origin) in arb_shifted(&ZONES)) {
+        for period in periods_around(&schedule, origin).iter().flatten() {
+            prop_assert_eq!(period.time_zone(), Some(schedule.time_zone()));
+            prop_assert_eq!(period.date(), schedule.in_zone().local(period.start_time()).date());
+        }
+    }
+
+    #[test]
+    fn within_around_shifts_never_exceeds_the_elapsed_time((schedule, a) in arb_shifted(&STEADY_ZONES), length in 0..=3 * time::DAY_SECONDS) {
+        let b = shift(a, length);
+
+        prop_assert!(schedule.within(a, b) <= Duration::new(length));
     }
 
     #[test]

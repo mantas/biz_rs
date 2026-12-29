@@ -7,8 +7,16 @@
 #   script/differential [--cases N] [--seed S] [--show K] [--dump FILE] [--all-zones]
 #
 # The oracle is the biz gem installed in the environment, or the `lib`
-# directory named by BIZ_ORACLE_LIB (a checkout of zendesk/biz). Exits
-# non-zero on any mismatch and prints the cases needed to reproduce it.
+# directory named by BIZ_ORACLE_LIB (a checkout of zendesk/biz); its version
+# is printed with the result. Exits non-zero on any mismatch and prints the
+# cases needed to reproduce it.
+#
+# biz_rs replaces the weekly hours of a shift's date in the schedule's time
+# zone; the gem compares the dates in UTC until zendesk/biz#156 is merged.
+# Against an oracle without that fix, the business-time queries of cases
+# that have shifts outside UTC are not compared, and the result says how
+# many were left out. Point BIZ_ORACLE_LIB at a checkout with the fix to
+# compare everything.
 #
 # Europe/Dublin and Africa/Casablanca are left out unless --all-zones is
 # given: for a schedule time inside the repeated hour of a fall-back day the
@@ -45,6 +53,9 @@ ZONES = (
 DAYS    = %w[sun mon tue wed thu fri sat].freeze
 SCALARS = [0, 1, 7, 30, 90, 480, 1500, 5000].freeze
 UNITS   = %w[second seconds minute minutes hour hours].freeze
+
+# The queries whose answer depends on which weekly hours a shift replaces.
+SHIFT_SENSITIVE = %w[after before within in_hours? periods_after periods_before periods_on].freeze
 
 class Generator
   def initialize(seed)
@@ -213,16 +224,23 @@ cases_file = Tempfile.new(['biz-differential', '.json'])
 cases_file.write(JSON.generate(cases))
 cases_file.flush
 
-oracle = run_worker('oracle', cases_file.path)
-native = run_worker('native', cases_file.path)
+oracle_run = run_worker('oracle', cases_file.path)
+oracle     = oracle_run.fetch('results')
+native     = run_worker('native', cases_file.path).fetch('results')
 
 # biz_rs must not depend on the process time zone at all.
-unless run_worker('native', cases_file.path, time_zone: 'Pacific/Kiritimati') == native
+unless run_worker('native', cases_file.path, time_zone: 'Pacific/Kiritimati').fetch('results') == native
   abort 'biz_rs results differ between TZ=UTC and TZ=Pacific/Kiritimati'
 end
 
+oracle_source = ENV['BIZ_ORACLE_LIB'] ? "BIZ_ORACLE_LIB=#{ENV['BIZ_ORACLE_LIB']}" : 'installed gem'
+puts "oracle: biz #{oracle_run.fetch('version')} (#{oracle_source})"
+
+utc_shift_dates = !oracle_run.fetch('local_shift_dates')
+
 mismatches = []
 queries    = 0
+left_out   = 0
 
 cases.each_with_index do |kase, index|
   expected, actual = oracle[index], native[index]
@@ -232,7 +250,14 @@ cases.each_with_index do |kase, index|
     next
   end
 
+  shifted = utc_shift_dates && !kase['config']['shifts'].empty? && kase['config']['time_zone'] != 'Etc/UTC'
+
   kase['queries'].each_with_index do |query, q|
+    if shifted && SHIFT_SENSITIVE.include?(query['op'])
+      left_out += 1
+      next
+    end
+
     queries += 1
     next if expected['queries'][q] == actual['queries'][q]
 
@@ -241,6 +266,9 @@ cases.each_with_index do |kase, index|
 end
 
 puts "seed #{options[:seed]}: #{cases.size} cases, #{queries} queries, #{mismatches.size} mismatches"
+if left_out.positive?
+  puts "#{left_out} queries not compared: the oracle matches shifts to weekly hours by UTC date"
+end
 
 mismatches.first(options[:show]).each do |index, query, expected, actual, kase|
   puts
