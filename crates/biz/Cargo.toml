@@ -1,6 +1,6 @@
 [package]
 name = "biz"
-version = "0.1.0"
+version = "1.0.0-alpha"
 edition = "2024"
 rust-version = "1.85"
 description = "Time calculations using business hours. A Rust port of Zendesk's biz Ruby gem."

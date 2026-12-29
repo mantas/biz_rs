@@ -28,13 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        ruby: ['3.2', '3.3', '3.4', '4.0']
-    env:
-      # Ruby 3.2's headers define `bool` only when its configure script found
-      # stdbool.h, which a Ruby built with a recent autoconf did not check
-      # for; the bindings generator then fails on them. Later Rubies do not
-      # need this.
-      BINDGEN_EXTRA_CLANG_ARGS: -include stdbool.h
+        ruby: ['3.4', '4.0']
     steps:
       - uses: actions/checkout@v7
       - uses: oxidize-rb/actions/setup-ruby-and-rust@v1

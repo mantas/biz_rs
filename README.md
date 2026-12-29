@@ -32,8 +32,11 @@ replace the hours of its own day. See [Differences from `biz`](#differences-from
 
 ## Installation
 
+biz_rs is at 1.0.0.alpha, a pre-release, and is not on RubyGems yet. Until
+the first release, install it from this repository:
+
 ```ruby
-gem 'biz_rs'
+gem 'biz_rs', github: 'mantas/biz_rs'
 ```
 
 Remove the `biz` gem from the bundle when you add this one: both define
@@ -41,18 +44,16 @@ Remove the `biz` gem from the bundle when you add this one: both define
 
 Requirements:
 
-- Ruby 3.2 or later.
+- Ruby 3.4 or later.
+- A Rust toolchain, 1.85 or later. Installed this way the extension is
+  compiled from source on every machine that runs `bundle install`,
+  including CI runners and Docker images.
 - The system time-zone database (the `tzdata` package on Linux). macOS and
   most Linux images have it; on Alpine, `apk add tzdata`.
 
-Precompiled gems are published for Linux (x86_64 and aarch64, glibc and
-musl) and macOS (x86_64 and arm64), for Ruby 3.2 to 4.0, and need nothing
-else. If you develop on one platform and deploy to another, add the
-deployment platform to the lockfile so Bundler picks its precompiled gem:
-`bundle lock --add-platform x86_64-linux`.
-
-On any other platform or Ruby version the gem compiles from source when it
-is installed, which needs a Rust toolchain, 1.85 or later.
+Releases on RubyGems will include precompiled gems for Linux (x86_64 and
+aarch64, glibc and musl) and macOS (x86_64 and arm64), for Ruby 3.4 and
+4.0. Those need no Rust toolchain.
 
 ## Usage
 
@@ -110,7 +111,8 @@ therefore also brings the changes of 2.0.0:
 
 - Timestamps in the configuration must be `HH:MM` or `HH:MM:SS`. Anything
   else raises `Biz::Error::Configuration`.
-- Ruby 3.1 and earlier are not supported.
+- Ruby 3.1 and earlier are not supported by biz 2.0.0. biz_rs goes further
+  and needs Ruby 3.4 or later.
 - A local time that occurs twice when clocks go back resolves to the
   earlier occurrence.
 

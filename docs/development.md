@@ -14,7 +14,7 @@ This repository holds two things:
 
 ## Building and testing
 
-Requirements: Rust 1.85+, Ruby 3.2+, `bundle install`.
+Requirements: Rust 1.85+, Ruby 3.4+, `bundle install`.
 
 ```sh
 cargo test                  # the Rust crate; needs no Ruby
@@ -73,13 +73,18 @@ gem and one precompiled gem per platform, each carrying a build of the
 extension for every Ruby version in the workflow's `RUBY_VERSIONS`. The
 precompiled gems are cross-compiled in the `rb-sys-dock` containers.
 
-1. Set the version in `lib/biz_rs/version.rb` and update `CHANGELOG.md`.
+1. Set the version in `lib/biz_rs/version.rb` and in the two Cargo
+   manifests (`crates/biz`, `ext/biz_rs`), and update `CHANGELOG.md`. A
+   pre-release is `1.0.0.alpha` for the gem and `1.0.0-alpha` for Cargo.
 2. Tag the commit `vX.Y.Z` and push the tag. The workflow checks the tag
    against the version, builds the gems and pushes them to RubyGems.org,
    precompiled ones first.
 
 Starting the workflow by hand builds the gems and keeps them as artifacts
 without publishing anything.
+
+Bundler and `gem install` skip pre-release versions unless asked: `gem
+'biz_rs', '1.0.0.alpha'` in a `Gemfile`, or `gem install biz_rs --pre`.
 
 One-time setup, since publishing uses
 [trusted publishing](https://guides.rubygems.org/trusted-publishing/) and

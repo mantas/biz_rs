@@ -77,6 +77,7 @@ This is every place where it knowingly behaves differently.
 
 ## Dependencies and objects
 
+- Ruby 3.4 or later is required; biz 2.0.0 supports Ruby 3.2 and later.
 - `Biz::Dates` is a native replacement for the `clavius` schedule, offering
   `before`, `after`, `active?`, `days(n).before/after`, `between` and
   `weekdays` (as symbols). The `clavius` dependency is gone.
