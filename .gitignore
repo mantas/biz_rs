@@ -6,3 +6,4 @@
 /lib/biz_rs/*.so
 /lib/biz_rs/*.dll
 /lib/biz_rs/[0-9]*/
+/coverage/
