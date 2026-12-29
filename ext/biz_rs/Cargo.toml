@@ -6,6 +6,7 @@ rust-version = "1.85"
 publish = false
 description = "Ruby bindings for the biz crate."
 license = "Apache-2.0"
+repository = "https://github.com/mantas/biz_rs"
 
 [lib]
 crate-type = ["cdylib"]

@@ -4,6 +4,9 @@ Time calculations using business hours, in Rust. A port of Zendesk's
 [`biz`](https://github.com/zendesk/biz) Ruby gem (v2.0.0) built on
 [`jiff`](https://docs.rs/jiff) for dates, instants and time zones.
 
+The [`biz_rs`](https://github.com/mantas/biz_rs) Ruby gem in the same
+repository is built on this crate.
+
 ## Features
 
 - Multiple intervals per day, intervals spanning the entire day.
@@ -182,4 +185,5 @@ cheap and the schedule can be shared between threads.
 
 ## License
 
-Apache-2.0, like the original gem. See `LICENSE` and `NOTICE`.
+Apache-2.0, like the original gem. See [`LICENSE`](../../LICENSE) and
+[`NOTICE`](../../NOTICE) at the root of the repository.

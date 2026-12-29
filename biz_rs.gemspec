@@ -13,7 +13,8 @@ Gem::Specification.new do |spec|
     A drop-in implementation of the biz gem's API whose business-time
     calculations run in a native extension written in Rust.
   DESCRIPTION
-  spec.license = 'Apache-2.0'
+  spec.homepage = 'https://github.com/mantas/biz_rs'
+  spec.license  = 'Apache-2.0'
 
   spec.required_ruby_version = '>= 3.2'
 
@@ -24,6 +25,8 @@ Gem::Specification.new do |spec|
     'crates/biz/Cargo.toml',
     'Cargo.toml',
     'Cargo.lock',
+    'docs/*.md',
+    'CHANGELOG.md',
     'LICENSE',
     'NOTICE',
     'README.md'
@@ -34,5 +37,8 @@ Gem::Specification.new do |spec|
   spec.add_dependency 'rb_sys', '~> 0.9'
   spec.add_dependency 'tzinfo', '~> 2.0'
 
+  spec.metadata['source_code_uri']       = spec.homepage
+  spec.metadata['changelog_uri']         = "#{spec.homepage}/blob/HEAD/CHANGELOG.md"
+  spec.metadata['bug_tracker_uri']       = "#{spec.homepage}/issues"
   spec.metadata['rubygems_mfa_required'] = 'true'
 end
