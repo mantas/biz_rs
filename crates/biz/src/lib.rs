@@ -25,8 +25,9 @@
 //! # Ok::<(), biz::Error>(())
 //! ```
 //!
-//! Shifts replace the weekly hours on their date. Periods on holidays are
-//! disregarded, and any part of a period overlapping a break is inactive.
+//! Shifts replace the weekly hours on their date, in the schedule's time
+//! zone. Periods on holidays are disregarded, and any part of a period
+//! overlapping a break is inactive.
 //! Times use the 24-hour clock and time zones are IANA identifiers.
 //!
 //! # Usage
@@ -78,6 +79,12 @@
 //!
 //! # Differences from the Ruby gem
 //!
+//! - A shift replaces the weekly hours of its date in the schedule's time
+//!   zone, where the gem (1.8.2 and 2.0.0) compares the two dates in UTC
+//!   and so, far enough from UTC, keeps the hours of the shift's own date
+//!   or drops those of a neighbouring one. To that end every
+//!   [`TimeSegment`] a schedule produces carries the schedule's time zone,
+//!   and [`TimeSegment::date`] is the date it starts on in that zone.
 //! - Instants are bounded by `jiff`'s range (roughly years -9999 to 9999),
 //!   so [`time::BIG_BANG`] and [`time::HEAT_DEATH`] are its minimum and
 //!   maximum timestamps. A calculation that runs out of business time

@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 
-use crate::{day_time::DayTime, time_segment::TimeSegment, zone::Zone};
+use crate::{day_time::DayTime, time_segment::TimeSegment, zone};
 
 /// A whole day without business hours, in a time zone.
 #[derive(Clone, Debug)]
@@ -15,14 +15,12 @@ pub struct Holiday {
 impl Holiday {
     /// A holiday on the date in the time zone.
     pub fn new(date: Date, time_zone: TimeZone) -> Holiday {
-        let zone = Zone::new(time_zone.clone());
+        let (start_time, start_date) = zone::resolve(&time_zone, date, DayTime::MIDNIGHT);
+        let (end_time, _) = zone::resolve(&time_zone, date, DayTime::ENDNIGHT);
 
         Holiday {
             date,
-            time_segment: TimeSegment::new(
-                zone.on_date(date, DayTime::MIDNIGHT),
-                zone.on_date(date, DayTime::ENDNIGHT),
-            ),
+            time_segment: TimeSegment::dated(start_time, end_time, time_zone.clone(), start_date),
             time_zone,
         }
     }
@@ -34,7 +32,7 @@ impl Holiday {
 
     /// The day as a span of instants.
     pub fn to_time_segment(&self) -> TimeSegment {
-        self.time_segment
+        self.time_segment.clone()
     }
 
     /// The date of the holiday.

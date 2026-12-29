@@ -146,6 +146,19 @@ cheap and the schedule can be shared between threads.
 
 ## Differences from the Ruby gem
 
+- A shift replaces the weekly hours of its date in the schedule's time
+  zone. The gem (1.8.2 and 2.0.0) compares the two dates in UTC, so in a
+  zone far enough from UTC a shift can leave the hours of its own date in
+  force, or take out those of the day before or after. With Monday hours of
+  09:00 to 17:00 in `Asia/Tokyo`, the gem keeps them next to a Monday shift
+  of 08:00 to 10:00 and counts the hour from 09:00 to 10:00 twice; this
+  crate keeps the shift alone, as the gem does with the open fix
+  zendesk/biz#156 applied. Every `TimeSegment` a schedule produces carries
+  the schedule's time zone, also when it is cut by `&` or `difference`, and
+  `TimeSegment::date` is the date it starts on in that zone (in UTC for a
+  segment built with `TimeSegment::new`). Because of the time zone a
+  `TimeSegment` is `Clone` but not `Copy`; comparisons look at its two
+  instants only.
 - Instants are bounded by `jiff`'s range (roughly the years -9999 to 9999).
   `time::BIG_BANG` and `time::HEAT_DEATH` are its minimum and maximum
   timestamps, and a calculation that runs out of business time before that
@@ -166,17 +179,6 @@ cheap and the schedule can be shared between threads.
   fail with `Error::Configuration`.
 - Builder methods accumulate: calling `hours` twice for the same day adds
   intervals rather than replacing them. The `set_*` methods replace.
-
-## Behaviour kept from the Ruby gem
-
-Shifts replace the weekly hours of their date by comparing dates in UTC,
-not in the schedule's time zone: a weekly period is dropped only when it
-and a shift start on the same UTC date. In a zone far enough from UTC the
-two can start on different UTC dates although they are on the same local
-date, and then both stay in force and their overlap is counted twice. With
-Monday hours of 09:00 to 17:00 in `Asia/Tokyo`, a Monday shift of 08:00 to
-10:00 starts on Sunday in UTC and does not replace the weekly period. The
-gem does the same, and the port keeps its results.
 
 ## License
 

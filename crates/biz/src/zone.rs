@@ -40,43 +40,69 @@ impl Zone {
     /// the representable range clamp to [`HEAT_DEATH`](time::HEAT_DEATH),
     /// and before it to [`BIG_BANG`](time::BIG_BANG).
     pub fn on_date(&self, date: Date, day_time: DayTime) -> Timestamp {
-        let mut date = date;
-        let mut day_time = day_time;
-
-        // No real gap lasts anywhere near this long; the bound only guards
-        // against pathological zone data.
-        for _ in 0..time::DAY_HOURS {
-            let Some(datetime) = civil_datetime(date, day_time) else {
-                return time::HEAT_DEATH;
-            };
-
-            let ambiguous = self.time_zone.to_ambiguous_timestamp(datetime);
-
-            match ambiguous.offset() {
-                AmbiguousOffset::Gap { .. } => {
-                    date = date::for_dst(date, day_time);
-                    day_time = day_time.for_dst();
-                }
-                AmbiguousOffset::Unambiguous { .. } | AmbiguousOffset::Fold { .. } => {
-                    return ambiguous.earlier().unwrap_or_else(|_| clamp(datetime));
-                }
-            }
-        }
-
-        let datetime = civil_datetime(date, day_time).unwrap_or(DateTime::MAX);
-        self.time_zone
-            .to_ambiguous_timestamp(datetime)
-            .compatible()
-            .unwrap_or_else(|_| clamp(datetime))
+        resolve(&self.time_zone, date, day_time).0
     }
 
     /// The instant at which the week time occurs during the week.
     pub fn during_week(&self, week: Week, week_time: WeekTime) -> Timestamp {
-        self.on_date(
-            date::add_days(week.start_date(), week_time.wday()),
-            week_time.day_time(),
-        )
+        resolve_during_week(&self.time_zone, week, week_time).0
     }
+}
+
+/// [`Zone::on_date`], together with the date the instant falls on in the
+/// time zone. That is the date asked for unless the time of day is endnight
+/// or a daylight-saving gap pushed it past midnight.
+pub(crate) fn resolve(time_zone: &TimeZone, date: Date, day_time: DayTime) -> (Timestamp, Date) {
+    let dated = |time: Timestamp| (time, time::local_date(time, time_zone));
+
+    let mut date = date;
+    let mut day_time = day_time;
+
+    // No real gap lasts anywhere near this long; the bound only guards
+    // against pathological zone data.
+    for _ in 0..time::DAY_HOURS {
+        let Some(datetime) = civil_datetime(date, day_time) else {
+            return dated(time::HEAT_DEATH);
+        };
+
+        let ambiguous = time_zone.to_ambiguous_timestamp(datetime);
+
+        match ambiguous.offset() {
+            AmbiguousOffset::Gap { .. } => {
+                date = date::for_dst(date, day_time);
+                day_time = day_time.for_dst();
+            }
+            AmbiguousOffset::Unambiguous { .. } | AmbiguousOffset::Fold { .. } => {
+                return match ambiguous.earlier() {
+                    Ok(time) => (time, datetime.date()),
+                    Err(_) => dated(clamp(datetime)),
+                };
+            }
+        }
+    }
+
+    let datetime = civil_datetime(date, day_time).unwrap_or(DateTime::MAX);
+
+    dated(
+        time_zone
+            .to_ambiguous_timestamp(datetime)
+            .compatible()
+            .unwrap_or_else(|_| clamp(datetime)),
+    )
+}
+
+/// [`Zone::during_week`], together with the date the instant falls on in the
+/// time zone.
+pub(crate) fn resolve_during_week(
+    time_zone: &TimeZone,
+    week: Week,
+    week_time: WeekTime,
+) -> (Timestamp, Date) {
+    resolve(
+        time_zone,
+        date::add_days(week.start_date(), week_time.wday()),
+        week_time.day_time(),
+    )
 }
 
 /// `None` only for endnight on the last representable date.

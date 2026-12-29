@@ -1,7 +1,7 @@
 use crate::{duration::Duration, schedule::Schedule, time_segment::TimeSegment};
 
 /// The amount of business time within a span of time.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct DurationWithin<'a> {
     schedule: &'a Schedule,
     calculation_period: TimeSegment,

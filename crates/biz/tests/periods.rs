@@ -554,3 +554,171 @@ mod proxy {
         );
     }
 }
+
+/// A shift replaces the weekly hours of its date in the schedule's time
+/// zone, wherever UTC midnight falls on that date.
+mod shifts_in_a_time_zone {
+    use super::*;
+    use biz::{Duration, Schedule};
+
+    /// A local time in January 2026; the 5th is a Monday.
+    fn at(zone: &str, day: i8, hour: i8, minute: i8) -> Timestamp {
+        in_zone(zone, local(2026, 1, day, hour, minute))
+    }
+
+    fn span(zone: &str, start: (i8, i8, i8), end: (i8, i8, i8)) -> TimeSegment {
+        segment(
+            at(zone, start.0, start.1, start.2),
+            at(zone, end.0, end.1, end.2),
+        )
+    }
+
+    fn on(schedule: &Schedule, day: i8) -> Vec<TimeSegment> {
+        schedule.periods().on(date(2026, 1, day)).collect()
+    }
+
+    /// Monday 08:00 in Tokyo is still Sunday in UTC, Monday 09:00 is not.
+    fn tokyo() -> Schedule {
+        Schedule::builder()
+            .hours(DayOfWeek::Mon, [("09:00", "17:00")])
+            .hours(DayOfWeek::Tue, [("09:00", "17:00")])
+            .shifts(date(2026, 1, 5), [("08:00", "10:00")])
+            .time_zone("Asia/Tokyo")
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_shift_starting_on_the_previous_utc_date_replaces_the_hours() {
+        let zone = "Asia/Tokyo";
+
+        assert_eq!(on(&tokyo(), 5), [span(zone, (5, 8, 0), (5, 10, 0))]);
+        assert_eq!(on(&tokyo(), 6), [span(zone, (6, 9, 0), (6, 17, 0))]);
+    }
+
+    #[test]
+    fn the_replaced_hours_are_not_counted() {
+        let zone = "Asia/Tokyo";
+
+        assert_eq!(
+            tokyo().within(at(zone, 5, 0, 0), at(zone, 6, 0, 0)),
+            Duration::hours(2)
+        );
+        assert!(!tokyo().in_hours(at(zone, 5, 12, 0)));
+        assert_eq!(
+            tokyo().time(3, biz::Unit::Hours).after(at(zone, 5, 0, 0)),
+            at(zone, 6, 10, 0)
+        );
+    }
+
+    #[test]
+    fn the_hours_are_replaced_walking_backwards_too() {
+        let zone = "Asia/Tokyo";
+
+        assert_eq!(
+            tokyo()
+                .periods()
+                .before(at(zone, 7, 0, 0))
+                .take(2)
+                .collect::<Vec<_>>(),
+            [
+                span(zone, (6, 9, 0), (6, 17, 0)),
+                span(zone, (5, 8, 0), (5, 10, 0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn hours_starting_on_the_next_utc_date_are_replaced() {
+        // Monday 18:00 in Los Angeles is Tuesday in UTC.
+        let zone = "America/Los_Angeles";
+        let schedule = Schedule::builder()
+            .hours(DayOfWeek::Mon, [("09:00", "12:00"), ("18:00", "22:00")])
+            .hours(DayOfWeek::Tue, [("09:00", "12:00"), ("18:00", "22:00")])
+            .shifts(date(2026, 1, 5), [("13:00", "15:00")])
+            .time_zone(zone)
+            .build()
+            .unwrap();
+
+        assert_eq!(on(&schedule, 5), [span(zone, (5, 13, 0), (5, 15, 0))]);
+        assert_eq!(
+            on(&schedule, 6),
+            [
+                span(zone, (6, 9, 0), (6, 12, 0)),
+                span(zone, (6, 18, 0), (6, 22, 0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_shift_on_the_same_utc_date_as_the_next_days_hours_leaves_them_alone() {
+        // Thursday in Moscow starts at 21:00 on Wednesday in UTC, the UTC
+        // date of the Wednesday shift.
+        let zone = "Europe/Moscow";
+        let mut builder = Schedule::builder()
+            .shifts(date(2026, 1, 7), [("10:00", "18:00")])
+            .time_zone(zone);
+        for wday in 0..7 {
+            builder = builder.hours(DayOfWeek::from_wday(wday).unwrap(), [("00:00", "24:00")]);
+        }
+        let schedule = builder.build().unwrap();
+
+        assert_eq!(
+            schedule
+                .periods()
+                .after(at(zone, 6, 12, 0))
+                .take(3)
+                .collect::<Vec<_>>(),
+            [
+                span(zone, (6, 12, 0), (7, 0, 0)),
+                span(zone, (7, 10, 0), (7, 18, 0)),
+                span(zone, (8, 0, 0), (9, 0, 0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn periods_carry_the_schedules_time_zone_and_date() {
+        let zone = "Asia/Tokyo";
+        let schedule = tokyo();
+        let shift = &schedule.shifts()[0];
+
+        assert_eq!(shift.date(), date(2026, 1, 5));
+        assert_eq!(shift.time_zone().and_then(|tz| tz.iana_name()), Some(zone));
+
+        // Cut at an origin that is still Sunday in UTC.
+        let period = tokyo().periods().after(at(zone, 5, 8, 30)).next().unwrap();
+
+        assert_eq!(period, span(zone, (5, 8, 30), (5, 10, 0)));
+        assert_eq!(period.date(), date(2026, 1, 5));
+        assert_eq!(period.time_zone().and_then(|tz| tz.iana_name()), Some(zone));
+    }
+
+    #[test]
+    fn a_shift_moved_onto_the_next_date_replaces_the_hours_of_that_date() {
+        // Samoa skipped Friday the 30th of December 2011. The shift
+        // configured for it lands on the Saturday, minute for minute after
+        // midnight, and is treated as the Saturday shift it has become.
+        let zone = "Pacific/Apia";
+        let schedule = Schedule::builder()
+            .hours(DayOfWeek::Sat, [("00:00", "08:00")])
+            .shifts(date(2011, 12, 30), [("10:15", "11:50")])
+            .time_zone(zone)
+            .build()
+            .unwrap();
+        let shift = segment(
+            in_zone(zone, local(2011, 12, 31, 0, 15)),
+            in_zone(zone, local(2011, 12, 31, 0, 50)),
+        );
+
+        assert_eq!(schedule.shifts(), std::slice::from_ref(&shift));
+        assert_eq!(schedule.shifts()[0].date(), date(2011, 12, 31));
+        assert_eq!(
+            schedule
+                .periods()
+                .on(date(2011, 12, 31))
+                .collect::<Vec<_>>(),
+            [shift]
+        );
+    }
+}

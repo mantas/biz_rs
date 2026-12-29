@@ -3,7 +3,11 @@ use std::{cmp::Ordering, collections::BTreeMap, ops::BitAnd};
 use jiff::{Timestamp, tz::TimeZone};
 
 use crate::{
-    configuration::Hours, time_segment::TimeSegment, week::Week, week_time::WeekTime, zone::Zone,
+    configuration::Hours,
+    time_segment::TimeSegment,
+    week::Week,
+    week_time::WeekTime,
+    zone::{self, Zone},
 };
 
 /// A recurring weekly span of business hours in a time zone.
@@ -80,12 +84,10 @@ impl Interval {
 
     /// The concrete occurrence of the interval during a week.
     pub fn to_time_segment(&self, week: Week) -> TimeSegment {
-        let zone = Zone::new(self.time_zone.clone());
+        let (start_time, date) = zone::resolve_during_week(&self.time_zone, week, self.start_time);
+        let (end_time, _) = zone::resolve_during_week(&self.time_zone, week, self.end_time);
 
-        TimeSegment::new(
-            zone.during_week(week, self.start_time),
-            zone.during_week(week, self.end_time),
-        )
+        TimeSegment::dated(start_time, end_time, self.time_zone.clone(), date)
     }
 
     /// The overlap of two intervals, in this interval's time zone. When the

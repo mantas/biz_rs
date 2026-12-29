@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+# Modified from Zendesk's biz gem (https://github.com/zendesk/biz,
+# Apache-2.0): time segments carry the interval's time zone.
+
 module Biz
   class Interval
 
@@ -45,7 +48,8 @@ module Biz
       TimeSegment.new(
         *endpoints.map { |endpoint|
           Time.new(time_zone).during_week(week, endpoint)
-        }
+        },
+        time_zone
       )
     end
 

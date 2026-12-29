@@ -3,9 +3,17 @@ use std::collections::BTreeMap;
 use jiff::{civil::Date, tz::TimeZone};
 
 use crate::{
-    dates::Dates, day_of_week::DayOfWeek, day_time::DayTime, error::Error, holiday::Holiday,
-    interval::Interval, schedule::Schedule, time_segment::TimeSegment, validation,
-    week_time::WeekTime, zone::Zone,
+    dates::Dates,
+    day_of_week::DayOfWeek,
+    day_time::DayTime,
+    error::Error,
+    holiday::Holiday,
+    interval::Interval,
+    schedule::Schedule,
+    time_segment::TimeSegment,
+    validation,
+    week_time::WeekTime,
+    zone::{self, Zone},
 };
 
 /// Business hours per day of the week, as `start => end` timestamps in
@@ -395,9 +403,16 @@ fn date_periods(date_hours: &DateHours, zone: &Zone) -> Result<Vec<TimeSegment>,
         .iter()
         .flat_map(|(date, periods)| periods.iter().map(move |period| (*date, period)))
         .map(|(date, (start, end))| {
-            Ok(TimeSegment::new(
-                zone.on_date(date, DayTime::from_timestamp(start)?),
-                zone.on_date(date, DayTime::from_timestamp(end)?),
+            let time_zone = zone.time_zone();
+            let (start_time, start_date) =
+                zone::resolve(time_zone, date, DayTime::from_timestamp(start)?);
+            let (end_time, _) = zone::resolve(time_zone, date, DayTime::from_timestamp(end)?);
+
+            Ok(TimeSegment::dated(
+                start_time,
+                end_time,
+                time_zone.clone(),
+                start_date,
             ))
         })
         .collect()

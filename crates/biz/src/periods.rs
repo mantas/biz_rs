@@ -45,8 +45,9 @@ impl Periods {
 
 /// A lazy sequence of business periods running away from an origin.
 ///
-/// Shifts replace the weekly hours on their date, breaks cut periods apart
-/// and periods starting on a holiday are dropped.
+/// Shifts replace the weekly hours on their date in the schedule's time
+/// zone, breaks cut periods apart and periods starting on a holiday are
+/// dropped.
 #[derive(Clone, Debug)]
 pub struct PeriodIter {
     schedule: Schedule,
@@ -115,6 +116,13 @@ impl PeriodIter {
         let mut periods = vec![period];
 
         for break_period in self.schedule.breaks() {
+            if periods
+                .iter()
+                .all(|active| active.is_clear_of(break_period))
+            {
+                continue;
+            }
+
             periods = periods
                 .iter()
                 .flat_map(|active_period| active_period.difference(break_period))
@@ -138,7 +146,7 @@ impl Iterator for PeriodIter {
                 return Some(period);
             }
 
-            let period = self.linear.next()? & self.boundary;
+            let period = self.linear.next()? & &self.boundary;
 
             if period.is_disjoint() {
                 continue;
@@ -206,7 +214,8 @@ impl Iterator for WeekPeriods {
 }
 
 /// Merges the weekly periods with the shifts into one ordered sequence,
-/// dropping weekly periods that start on the UTC date of a shift.
+/// dropping weekly periods that start on the date of a shift. Both carry the
+/// schedule's time zone, so the dates compared are the schedule's own.
 #[derive(Clone, Debug)]
 struct Linear {
     periods: Peekable<WeekPeriods>,

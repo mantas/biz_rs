@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+# Modified from Zendesk's biz gem (https://github.com/zendesk/biz,
+# Apache-2.0): the time segment carries the holiday's time zone.
+
 module Biz
   class Holiday
 
@@ -18,7 +21,8 @@ module Biz
       @to_time_segment ||=
         TimeSegment.new(
           Time.new(time_zone).on_date(date, DayTime.midnight),
-          Time.new(time_zone).on_date(date, DayTime.endnight)
+          Time.new(time_zone).on_date(date, DayTime.endnight),
+          time_zone
         )
     end
 

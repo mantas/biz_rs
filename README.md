@@ -83,6 +83,27 @@ returns.
 
 ### Differences from `biz`
 
+- A shift replaces the weekly hours of its date in the schedule's time
+  zone. The gem (1.8.2 and 2.0.0) compares the two dates in UTC, so in a
+  zone far enough from UTC a shift can leave the hours of its own date in
+  force, or take out those of the day before or after. With Monday hours of
+  09:00 to 17:00 in `Asia/Tokyo` and a Monday shift of 08:00 to 10:00, the
+  gem keeps both and counts the hour from 09:00 to 10:00 twice; biz_rs
+  keeps the shift alone. Results for schedules with shifts outside UTC
+  therefore differ from the gem's, and match the gem with the open fix
+  [zendesk/biz#156](https://github.com/zendesk/biz/pull/156) applied.
+- To that end every `Biz::TimeSegment` that comes from a schedule (a
+  period, a shift, a break, a holiday) carries the schedule's time zone:
+  `TimeSegment.new(start_time, end_time, time_zone)`, readable as
+  `#time_zone` and kept by `&` and `/`. `#date` is the date the segment
+  starts on in that zone; in the gem, and for a segment without a time
+  zone, it is the date of the start time itself, which is in UTC. The time
+  zone plays no part in comparing segments.
+- A shift whose start a daylight-saving gap pushes past midnight belongs to
+  the date it lands on. In practice that is a shift configured for a
+  calendar day its zone skipped (30 December 2011 in `Pacific/Apia`): it
+  lands on the next day and replaces that day's hours. With zendesk/biz#156
+  it would stay attached to the skipped date and overlap them.
 - `Biz::Dates` is a native replacement for the `clavius` schedule, offering
   `before`, `after`, `active?`, `days(n).before/after`, `between` and
   `weekdays` (as symbols). The `clavius` dependency is gone.
@@ -124,18 +145,6 @@ returns.
   the process time zone. Arguments that are refused raise `TypeError`
   where the gem raises `NoMethodError`.
 
-### Behaviour kept from `biz`
-
-Shifts replace the weekly hours of their date by comparing dates in UTC,
-not in the schedule's time zone: a weekly period is dropped only when it
-and a shift start on the same UTC date. In a zone far enough from UTC the
-two can start on different UTC dates although they are on the same local
-date, and then both stay in force. With Monday hours of 09:00 to 17:00 in
-`Asia/Tokyo` and a Monday shift of 08:00 to 10:00, the shift starts on
-Sunday in UTC, the weekly period is kept, and the hour from 09:00 to 10:00
-is counted twice. This is the gem's behaviour (1.8.2 and 2.0.0), kept so
-that results stay identical to it; `crates/biz` behaves the same way.
-
 ## Development
 
 Requirements: Rust 1.85+, Ruby 3.2+, `bundle install`.
@@ -167,7 +176,11 @@ Two checks go beyond the spec suite:
   of zendesk/biz but not on RubyGems, where the latest is 1.8.2; diff
   against a checkout to cover 2.0.0. `benchmark/compare.rb` honours
   `BIZ_ORACLE_LIB` too. The script also verifies that biz_rs gives the
-  same results under different process time zones.
+  same results under different process time zones. Against a gem that
+  matches shifts to weekly hours by UTC date (any without zendesk/biz#156)
+  the business-time queries of schedules with shifts outside UTC are left
+  out of the comparison, and the script says how many; a checkout with the
+  fix merged compares everything.
 - `crates/biz/tests/properties.rs` checks invariants on generated inputs
   with `proptest`: periods are bounded and ordered, `within` is additive
   and never exceeds the elapsed time, zero business time brackets the

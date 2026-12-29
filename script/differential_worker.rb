@@ -110,4 +110,21 @@ results = JSON.parse(File.read(cases_path)).map do |kase|
   end
 end
 
-puts JSON.generate('version' => Biz::VERSION, 'results' => results)
+# Whether a shift replaces the weekly hours of its date in the schedule's
+# time zone. The gem compares the dates in UTC (zendesk/biz#156 is the open
+# fix), so there the Monday hours below survive next to the Monday shift.
+def local_shift_dates?
+  monday = Date.new(2026, 1, 5)
+
+  Biz::Schedule.new { |c|
+    c.hours     = {mon: {'09:00' => '17:00'}}
+    c.shifts    = {monday => {'08:00' => '10:00'}}
+    c.time_zone = 'Asia/Tokyo'
+  }.periods.on(monday).count == 1
+end
+
+puts JSON.generate(
+  'version'           => Biz::VERSION,
+  'local_shift_dates' => local_shift_dates?,
+  'results'           => results
+)
