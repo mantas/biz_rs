@@ -32,12 +32,14 @@ replace the hours of its own day. See [Differences from `biz`](#differences-from
 
 ## Installation
 
-biz_rs is at 1.0.0.alpha, a pre-release, and is not on RubyGems yet. Until
-the first release, install it from this repository:
+biz_rs is on RubyGems as 1.0.0.alpha, a pre-release. Bundler and `gem
+install` skip pre-releases unless asked, so name the version:
 
 ```ruby
-gem 'biz_rs', github: 'mantas/biz_rs'
+gem 'biz_rs', '1.0.0.alpha'
 ```
+
+Or `gem install biz_rs --pre`.
 
 Remove the `biz` gem from the bundle when you add this one: both define
 `Biz`.
@@ -45,15 +47,13 @@ Remove the `biz` gem from the bundle when you add this one: both define
 Requirements:
 
 - Ruby 3.4 or later.
-- A Rust toolchain, 1.85 or later. Installed this way the extension is
-  compiled from source on every machine that runs `bundle install`,
-  including CI runners and Docker images.
 - The system time-zone database (the `tzdata` package on Linux). macOS and
   most Linux images have it; on Alpine, `apk add tzdata`.
 
-Releases on RubyGems will include precompiled gems for Linux (x86_64 and
-aarch64, glibc and musl) and macOS (x86_64 and arm64), for Ruby 3.4 and
-4.0. Those need no Rust toolchain.
+Precompiled gems are published for Linux (x86_64 and aarch64, glibc and
+musl) and macOS (x86_64 and arm64), for Ruby 3.4 and 4.0. They need no
+Rust toolchain. On any other platform or Ruby version the source gem is
+installed and the extension is compiled, which needs Rust 1.85 or later.
 
 ## Usage
 
