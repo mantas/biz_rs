@@ -15,7 +15,7 @@ permissions:
 
 env:
   # The Ruby versions each precompiled gem carries a build for.
-  RUBY_VERSIONS: '3.2,3.3,3.4,4.0'
+  RUBY_VERSIONS: '3.4,4.0'
 
 jobs:
   source-gem:

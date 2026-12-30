@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0.alpha (unreleased)
 
-The first version: a port of [`biz`](https://github.com/zendesk/biz) 2.0.0
+The first version, a pre-release: a port of [`biz`](https://github.com/zendesk/biz) 2.0.0
 with its calculations in a Rust extension.
 
 - The `Biz` API of the gem, with business-time calculations, periods,
@@ -13,7 +13,7 @@ with its calculations in a Rust extension.
 - `Biz::Dates` replaces the `clavius` dependency.
 - Time-zone data comes from the system `zoneinfo` database through `jiff`.
 - Precompiled gems for Linux (x86_64 and aarch64, glibc and musl) and macOS
-  (x86_64 and arm64), for Ruby 3.2 to 4.0.
+  (x86_64 and arm64), for Ruby 3.4 and 4.0.
 
 [docs/differences.md](docs/differences.md) lists every difference from the
 gem.
