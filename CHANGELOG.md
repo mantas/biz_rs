@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0.alpha (unreleased)
+## 1.0.0.alpha (2026-12-30)
 
 The first version, a pre-release: a port of [`biz`](https://github.com/zendesk/biz) 2.0.0
 with its calculations in a Rust extension.
